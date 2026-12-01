@@ -576,3 +576,18 @@ html[data-theme="dark"] .lamp { opacity: 1; }
 .ic-h i { font-size: 0.9em; transition: transform 0.4s var(--ease); display: inline-block; }
 .index-card:hover .ic-h i { transform: translate(3px, -3px); }
 .ic-logo { position: absolute; right: 16px; top: 50%; translate: 0 -50%; width: 58px; height: auto; }
+
+/* ---------- Live demo window (above the desk, full size, fully interactive) ---------- */
+.v-scrim { position: fixed; inset: 0; z-index: 59; background: rgb(20 16 10 / 0.55); }
+@media (min-width: 768px) {
+  .viewer.is-open { position: fixed; inset: 4vh 4vw; z-index: 61; transform: none; }
+  .viewer.is-open .browser { height: 100%; display: flex; flex-direction: column; }
+  .viewer.is-open .b-bar { height: 48px; }
+  .viewer.is-open .b-body { flex: 1; aspect-ratio: auto; max-height: none; }
+  .viewer.is-open .v-close { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: #f1ede4; font-size: 17px; background: #2a2825; }
+  .viewer.is-open .v-close:hover { background: #c4362a; }
+  .viewer.is-open .b-dots { display: none; }
+}
+.viewer.is-open .b-body iframe { transform: none; }
+.frame-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; color: #c9c3b6; font-size: 14px; transition: opacity 0.4s; pointer-events: none; }
+.frame-note a { pointer-events: auto; text-decoration: underline; color: #f1ede4; }

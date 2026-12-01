@@ -72,10 +72,10 @@
      Per-sheet arrival
      --------------------------------------------------------- */
   const arrive = {
-    file(s) { stampIn($("#stampReview"), 900); },
+    file(s, first) { if (first) stampIn($("#stampReview"), 900); },
     engagements() { const t = $(".eng-tab[aria-selected='true']"); if (t) memoHook(t.getAttribute("aria-controls")); },
     builds() { const t = $(".pr[aria-selected='true']"); if (t) showProject(t.dataset.proj); },
-    verdict() { stampIn($("#stampFinal"), 650, true); },
+    verdict(s, first) { if (first) stampIn($("#stampFinal"), 650, true); },
   };
 
   /* ---------------------------------------------------------
@@ -95,7 +95,7 @@
     i = Math.max(0, Math.min(sheets.length - 1, i));
     if (i === state.cur || state.busy) return;
     closeViewer(); stopApply(); pauseMedia();
-    const from = state.cur, fwd = i > from;
+    const from = state.cur, fwd = i > from, light = phone();
     state.busy = true;
     const tl = gsap.timeline({ onComplete: () => { state.busy = false; } });
 
@@ -103,41 +103,49 @@
       state.cur = i; layout(false); chrome(); land(i); state.busy = false; return;
     }
     if (fwd) {
-      // lift and flip away each sheet between from and i
+      // the top sheet(s) lift (desktop only) and turn away, accelerating, so nothing hangs mid-turn
       const leaving = sheets.slice(from, i);
       state.cur = i;
       dismissCoach();
+      const lift = light ? 0 : 0.14, turn = light ? 0.42 : 0.6, gap = light ? 0.05 : 0.09;
       leaving.forEach((s, k) => {
-        s.classList.add("flipping"); tl.add(() => s.classList.toggle("flipping", false), k * 0.12 + 1);
-        const at = k * 0.12;
-        tl.to(s, { z: 90, rotationZ: -1.4, y: -6, duration: 0.24, ease: "power2.out" }, at)
-          .to(s, { rotationY: -112, x: "-6%", z: 160, rotationZ: -3, duration: 0.8, ease: "power3.inOut" }, at + 0.16)
-          .set(s, { autoAlpha: 0 }, at + 0.96)
-          .add(() => s.classList.remove("show"), at + 0.96);
+        const at = k * gap;
+        s.style.zIndex = "300"; s.classList.add("flipping");
+        if (lift) tl.to(s, { z: 70, rotationZ: -1.2, y: -5, duration: lift, ease: "power2.out" }, at);
+        else tl.set(s, { z: 4 }, at);
+        tl.to(s, { rotationY: -108, x: "-8%", z: light ? 40 : 140, rotationZ: -3, duration: turn, ease: "power2.in" }, at + lift)
+          .to(s, { autoAlpha: 0, duration: 0.1, ease: "none" }, at + lift + turn - 0.1)
+          .add(() => { s.classList.remove("show", "flipping"); }, at + lift + turn);
       });
-      tl.add(() => { const skip = new Set(leaving.map((s) => sheets.indexOf(s))); layout(true, skip); leaving.forEach((s) => s.classList.remove("is-top")); chrome(); }, 0.28)
-        .add(() => land(i), 0.62);
+      tl.add(() => {
+        layout(true, new Set(leaving.map((s) => sheets.indexOf(s))));
+        leaving.forEach((s) => s.classList.remove("is-top"));
+        chrome(); land(i);
+      }, 0.02);
     } else {
       const returning = sheets.slice(i, from).reverse();
       state.cur = i;
       layout(true, new Set(returning.map((s) => sheets.indexOf(s))));
+      const dur = light ? 0.5 : 0.75;
       returning.forEach((s, k) => {
-        const idx = sheets.indexOf(s), at = k * 0.12;
-        s.style.zIndex = String(100 - Math.abs(idx - i));
+        const idx = sheets.indexOf(s), at = k * 0.08;
+        s.style.zIndex = String(300 - k);
         s.classList.add("show");
-        tl.set(s, { autoAlpha: 1 }, at)
-          .to(s, { ...poseFor(idx), duration: 0.9, ease: "power3.out" }, at);
+        tl.set(s, { autoAlpha: 1 }, at).to(s, { ...poseFor(idx), duration: dur, ease: "power3.out" }, at);
       });
-      tl.add(() => { chrome(); sheets.forEach((s, k) => { s.classList.toggle("is-top", k === i); s.classList.toggle("show", k === i); }); }, 0.95)
-        .add(() => land(i), 0.55);
+      tl.add(() => land(i), 0.02)
+        .add(() => { chrome(); sheets.forEach((s, k) => { s.classList.toggle("is-top", k === i); s.classList.toggle("show", k === i); s.style.zIndex = String(100 - Math.abs(k - i)); }); }, dur);
     }
   }
 
+  const visited = new Set();
   function land(i) {
     const s = sheets[i];
+    const first = !visited.has(i);
+    visited.add(i);
     const sc = $(".sheet-in", s); if (sc) sc.scrollTop = 0;
-    popIn(s);
-    const h = arrive[s.dataset.slug]; if (h) h(s);
+    if (first) popIn(s); // things drop in once; a revisit shows the sheet as you left it
+    const h = arrive[s.dataset.slug]; if (h) h(s, first);
   }
 
   const next = () => go(state.cur + 1);
@@ -186,7 +194,7 @@
   addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.axis) { if (Math.hypot(dx, dy) < 10) return; drag.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y"; }
+    if (!drag.axis) { if (Math.hypot(dx, dy) < 14) return; drag.axis = Math.abs(dx) > Math.abs(dy) * 1.8 ? "x" : "y"; }
     if (drag.axis !== "x") return;
     drag.dx = dx;
     const w = stack.clientWidth;
@@ -202,7 +210,7 @@
     const { dx, axis, t } = drag; drag = null;
     if (axis !== "x") return;
     const w = stack.clientWidth, v = Math.abs(dx) / (performance.now() - t);
-    const commit = Math.abs(dx) > w * 0.3 || v > 0.6;
+    const commit = Math.abs(dx) > w * 0.38 || (v > 0.8 && Math.abs(dx) > 70);
     if (dx < 0 && state.cur < sheets.length - 1) commit ? next() : gsap.to(sheets[state.cur], { ...poseFor(state.cur), duration: 0.5, ease: "expo.out" });
     else if (dx > 0 && state.cur > 0) commit ? prev() : gsap.to(sheets[state.cur - 1], { ...poseFor(state.cur - 1), duration: 0.45, ease: "power2.in" });
   };
@@ -358,7 +366,7 @@
         ${p.url ? `<a class="ulink" href="${p.url}" target="_blank" rel="noopener">Open site ↗</a>` : ""}
         ${p.links.map(([l, h]) => `<a class="ulink" href="${h}" target="_blank" rel="noopener">${l}</a>`).join("")}
       </div>`;
-    $("#projTry").addEventListener("click", openViewer);
+    $("#projTry").addEventListener("click", () => openViewer());
     vUrl.textContent = p.display;
     vOpen.hidden = !p.url; if (p.url) vOpen.href = p.url;
     if (!reduced && changed) gsap.fromTo(info.children, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.5, stagger: 0.05, ease: "expo.out", clearProps: "all" });
@@ -389,52 +397,77 @@
     fit();
   }
   function mountFrame(m) {
-    if (frames.has(m.src)) { vBody.appendChild(frames.get(m.src)); fit(); return; }
+    if (viewer.classList.contains("is-open")) return loadFrame(m);
+
     if (m.poster) { const i = document.createElement("img"); i.className = "poster"; i.src = m.poster; i.alt = ""; vBody.appendChild(i); }
     const boot = document.createElement("div"); boot.className = "boot";
     boot.innerHTML = `<div class="boot-inner">${m.poster ? "" : `<p class="boot-big">The real app, inside this frame.</p>`}
       <button type="button" class="btn">Start live demo <i class="ph ph-play" aria-hidden="true"></i></button>
-      <p class="boot-note">${m.note || "Runs the actual site here. Scroll and click around inside it."}</p></div>`;
+      <p class="boot-note">${m.note || "Opens the real site full size, ready to click around."}</p></div>`;
     vBody.appendChild(boot);
     boot.style.cursor = "pointer";
-    boot.addEventListener("click", () => {
-      if (boot.dataset.started) return; boot.dataset.started = "1";
-      const bar = document.createElement("span"); bar.className = "loading-bar"; vBody.appendChild(bar);
-      requestAnimationFrame(() => (bar.style.width = "72%"));
-      const f = document.createElement("iframe");
-      f.src = m.src; f.title = "Live demo"; f.style.opacity = "0"; f.setAttribute("allow", "clipboard-write");
-      vBody.prepend(f); fit();
-      const slow = setTimeout(() => { const n = $(".boot-note", boot); if (n) n.innerHTML = `Still waking up. You can also <a href="${vOpen.href}" target="_blank" rel="noopener">open it full size</a>.`; }, 12000);
-      f.addEventListener("load", () => {
-        clearTimeout(slow); bar.style.width = "100%"; setTimeout(() => (bar.style.opacity = 0), 450);
-        f.style.transition = "opacity .5s"; f.style.opacity = "1"; boot.style.opacity = "0";
-        setTimeout(() => { boot.remove(); const pp = $(".poster", vBody); if (pp) pp.remove(); }, 480);
-        frames.set(m.src, f);
-      }, { once: true });
-    });
+    boot.addEventListener("click", () => openViewer(m.key));
+  }
+  // the real site, at full size and fully interactive (only ever inside the open window)
+  function loadFrame(m) {
+    const bar = document.createElement("span"); bar.className = "loading-bar"; vBody.appendChild(bar);
+    const note = document.createElement("p"); note.className = "frame-note";
+    note.textContent = m.note || "Loading the live site...";
+    vBody.appendChild(note);
+    requestAnimationFrame(() => (bar.style.width = "72%"));
+    const f = document.createElement("iframe");
+    f.src = m.src; f.title = "Live demo"; f.style.opacity = "0"; f.setAttribute("allow", "clipboard-write; fullscreen");
+    vBody.prepend(f); fit();
+    const slow = setTimeout(() => { note.innerHTML = `Still waking up. You can also <a href="${vOpen.href}" target="_blank" rel="noopener">open it in a new tab</a>.`; }, 12000);
+    f.addEventListener("load", () => {
+      clearTimeout(slow); bar.style.width = "100%"; setTimeout(() => (bar.style.opacity = 0), 450);
+      f.style.transition = "opacity .4s"; f.style.opacity = "1";
+      note.style.opacity = "0";
+    }, { once: true });
   }
   function fit() {
     const f = $("iframe", vBody); if (!f) return;
     const w = vBody.clientWidth, h = vBody.clientHeight;
-    if (phone()) { Object.assign(f.style, { width: w + "px", height: h + "px", transform: "none" }); return; }
+    if (phone() || viewer.classList.contains("is-open")) { Object.assign(f.style, { width: w + "px", height: h + "px", transform: "none" }); return; }
     const s = w / 1280;
     Object.assign(f.style, { width: "1280px", height: h / s + "px", transform: `scale(${s})` });
   }
   if ("ResizeObserver" in window) new ResizeObserver(fit).observe(vBody);
-  function openViewer() {
+  let scrim = null;
+  function openViewer(modeKey) {
     const p = P[cur];
-    if (!phone()) { const b = $(".boot .btn", vBody); if (b) b.click(); return; }
-    viewerHome = viewer.parentElement; document.body.appendChild(viewer);
+    const live = p.modes.find((m) => m.type === "iframe" || m.type === "apply");
+    const mode = modeKey || (live ? live.key : p.modes[0].key);
+    stopApply(); pauseMedia();
+    viewerHome = viewer.parentElement;
+    scrim = document.createElement("div"); scrim.className = "v-scrim";
+    scrim.addEventListener("click", closeViewer);
+    document.body.appendChild(scrim);
+    document.body.appendChild(viewer);
     viewer.classList.add("is-open");
-    renderMode(p, p.modes[0].key);
-    if (!reduced) gsap.fromTo(viewer, { yPercent: 100 }, { yPercent: 0, duration: 0.6, ease: "expo.out" });
+    renderMode(p, mode);
+    if (!reduced) {
+      if (phone()) gsap.fromTo(viewer, { yPercent: 100 }, { yPercent: 0, duration: 0.5, ease: "expo.out" });
+      else gsap.fromTo(viewer, { opacity: 0, y: 24, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.5, ease: "expo.out", clearProps: "transform,opacity" });
+      gsap.fromTo(scrim, { opacity: 0 }, { opacity: 1, duration: 0.35 });
+    }
     $("#vClose").focus();
   }
   function closeViewer() {
     if (!viewer.classList.contains("is-open")) return;
     stopApply(); pauseMedia();
-    const done = () => { viewer.classList.remove("is-open"); gsap.set(viewer, { clearProps: "all" }); vBody.innerHTML = ""; frames.clear(); if (viewerHome) viewerHome.appendChild(viewer); };
-    reduced ? done() : gsap.to(viewer, { yPercent: 100, duration: 0.45, ease: "expo.in", onComplete: done });
+    const sc = scrim; scrim = null;
+    const done = () => {
+      viewer.classList.remove("is-open"); gsap.set(viewer, { clearProps: "all" });
+      vBody.innerHTML = "";
+      if (sc && sc.parentNode) sc.parentNode.removeChild(sc);
+      if (viewerHome) viewerHome.appendChild(viewer);
+      if (!phone() && cur) renderMode(P[cur], P[cur].modes[0].key); // back to the preview on the sheet
+    };
+    if (reduced) return done();
+    if (sc) gsap.to(sc, { opacity: 0, duration: 0.3 });
+    if (phone()) gsap.to(viewer, { yPercent: 100, duration: 0.4, ease: "expo.in", onComplete: done });
+    else gsap.to(viewer, { opacity: 0, y: 16, scale: 0.98, duration: 0.3, ease: "power2.in", onComplete: done });
   }
   $("#vClose").addEventListener("click", closeViewer);
   function pauseMedia() { $$("video", vBody).forEach((v) => v.pause()); }
