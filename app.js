@@ -46,18 +46,15 @@
      Things on a sheet drop into place (pop)
      --------------------------------------------------------- */
   function popIn(sheet) {
-    const items = $$("[data-pop]", sheet);
     if (reduced) return;
-    items.forEach((el, k) => {
-      const heavy = el.dataset.pop && el.dataset.pop !== "";
-      gsap.fromTo(el,
-        { opacity: 0, "--lift": 1 },
-        { opacity: 1, duration: 0.01, delay: 0.05 + k * 0.07 });
+    const light = phone();
+    $$("[data-pop]", sheet).forEach((el, k) => {
+      const heavy = !light && el.dataset.pop;
       el.animate(
         heavy
-          ? [{ translate: "0 -34px", scale: "1.12", rotate: `${(k % 2 ? 1 : -1) * 4}deg` }, { translate: "0 3px", scale: "0.99", rotate: "0deg", offset: 0.7 }, { translate: "0 0", scale: "1", rotate: "0deg" }]
-          : [{ translate: "0 14px" }, { translate: "0 0" }],
-        { duration: heavy ? 820 : 700, delay: 50 + k * 70, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards" }
+          ? [{ opacity: 0, translate: "0 -28px", scale: "1.08", rotate: `${(k % 2 ? 1 : -1) * 3}deg` }, { opacity: 1, translate: "0 2px", scale: "0.995", rotate: "0deg", offset: 0.7 }, { opacity: 1, translate: "0 0", scale: "1", rotate: "0deg" }]
+          : [{ opacity: 0, translate: "0 12px" }, { opacity: 1, translate: "0 0" }],
+        { duration: heavy ? 700 : 520, delay: 40 + k * (light ? 40 : 60), easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards" }
       );
     });
   }
@@ -91,7 +88,7 @@
     $("#prevBtn").disabled = state.cur === 0;
     $("#nextBtn").disabled = state.cur === sheets.length - 1;
     if (location.hash.slice(1) !== slugs[state.cur]) history.replaceState(null, "", "#" + slugs[state.cur]);
-    document.title = state.cur === 0 ? "Yaminichandra K J · Case File" : `${sheets[state.cur].dataset.title} · Yaminichandra K J`;
+    $$("#dots i").forEach((d, k) => d.classList.toggle("on", k === state.cur));
   }
 
   function go(i) {
@@ -109,7 +106,9 @@
       // lift and flip away each sheet between from and i
       const leaving = sheets.slice(from, i);
       state.cur = i;
+      dismissCoach();
       leaving.forEach((s, k) => {
+        s.classList.add("flipping"); tl.add(() => s.classList.toggle("flipping", false), k * 0.12 + 1);
         const at = k * 0.12;
         tl.to(s, { z: 90, rotationZ: -1.4, y: -6, duration: 0.24, ease: "power2.out" }, at)
           .to(s, { rotationY: -112, x: "-6%", z: 160, rotationZ: -3, duration: 0.8, ease: "power3.inOut" }, at + 0.16)
@@ -212,12 +211,16 @@
 
   /* Desk tilt and lamp follow the cursor */
   const lamp = $(".lamp");
+  let pressed = false;
+  addEventListener("pointerdown", () => (pressed = true));
+  addEventListener("pointerup", () => (pressed = false));
   if (finePointer && !reduced) {
     const rx = gsap.quickTo(stack, "rotationX", { duration: 1.1, ease: "power3.out" });
     const ry = gsap.quickTo(stack, "rotationY", { duration: 1.1, ease: "power3.out" });
     addEventListener("pointermove", (e) => {
       const nx = e.clientX / innerWidth - 0.5, ny = e.clientY / innerHeight - 0.5;
-      if (!phone()) { rx(-ny * 5); ry(nx * 7); }
+      const aiming = pressed || (e.target.closest && e.target.closest(".viewer, button, a, [role='tab'], .ticket, .bcard"));
+      if (!phone() && !aiming) { rx(-ny * 5); ry(nx * 7); }
       lamp.style.setProperty("--lx", e.clientX + "px");
       lamp.style.setProperty("--ly", e.clientY + "px");
     });
@@ -393,7 +396,9 @@
       <button type="button" class="btn">Start live demo <i class="ph ph-play" aria-hidden="true"></i></button>
       <p class="boot-note">${m.note || "Runs the actual site here. Scroll and click around inside it."}</p></div>`;
     vBody.appendChild(boot);
-    $("button", boot).addEventListener("click", () => {
+    boot.style.cursor = "pointer";
+    boot.addEventListener("click", () => {
+      if (boot.dataset.started) return; boot.dataset.started = "1";
       const bar = document.createElement("span"); bar.className = "loading-bar"; vBody.appendChild(bar);
       requestAnimationFrame(() => (bar.style.width = "72%"));
       const f = document.createElement("iframe");
@@ -507,8 +512,9 @@
   const themeBtn = $("#themeBtn");
   function paintTheme() {
     const dark = document.documentElement.dataset.theme === "dark";
-    $("#themeLabel").textContent = dark ? "Lights on" : "Lights off";
+    $("#themeLabel").textContent = "Desk lamp";
     themeBtn.setAttribute("aria-pressed", String(dark));
+    themeBtn.setAttribute("aria-label", dark ? "Desk lamp is on (dark mode). Turn it off" : "Desk lamp is off (light mode). Turn it on");
     const m = $('meta[name="theme-color"]'); if (m) m.content = dark ? "#1b1916" : "#d4cec2";
   }
   themeBtn.addEventListener("click", () => {
@@ -525,6 +531,35 @@
   paintTheme();
 
   /* ---------------------------------------------------------
+     Phone: make the swipe obvious (a coach chip, an edge tab, and the sheet nudging itself)
+     --------------------------------------------------------- */
+  let coachEl = null, peekEl = null;
+  function showCoach() {
+    let seen = false; try { seen = localStorage.getItem("ykj-swiped") === "1"; } catch (e) {}
+    if (seen || state.cur !== 0) return;
+    coachEl = document.createElement("div");
+    coachEl.className = "coach";
+    coachEl.innerHTML = '<span class="hand"><i class="ph ph-hand-pointing" aria-hidden="true"></i></span>Swipe left to turn the page';
+    document.body.appendChild(coachEl);
+    peekEl = document.createElement("span");
+    peekEl.className = "edge-peek"; peekEl.innerHTML = '<i class="ph ph-caret-left" aria-hidden="true"></i>';
+    sheets[state.cur].appendChild(peekEl);
+    if (reduced) { coachEl.style.opacity = 1; return; }
+    coachEl.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 500, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" });
+    const s = sheets[state.cur];
+    gsap.timeline({ repeat: 1, repeatDelay: 0.8, delay: 0.3 })
+      .to(s, { rotationY: -16, z: 24, duration: 0.55, ease: "power2.out" })
+      .to(s, { rotationY: 0, z: 0, duration: 0.7, ease: "expo.out" });
+  }
+  function dismissCoach() {
+    try { localStorage.setItem("ykj-swiped", "1"); } catch (e) {}
+    if (peekEl) { peekEl.parentNode.removeChild(peekEl); peekEl = null; }
+    if (!coachEl) return;
+    const c = coachEl; coachEl = null;
+    c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: "forwards" }).onfinish = () => c.parentNode && c.parentNode.removeChild(c);
+  }
+
+  /* ---------------------------------------------------------
      Opening: the file is set down on the desk
      --------------------------------------------------------- */
   state.cur = Math.max(0, slugs.indexOf(location.hash.slice(1)));
@@ -535,6 +570,7 @@
     gsap.fromTo(stack, { y: 120, rotationX: 32, z: -320 }, { y: 0, rotationX: 0, z: 0, duration: 1.4, ease: "expo.out", clearProps: "y,z" });
     gsap.from(sheets.slice(state.cur + 1, state.cur + 4), { x: 0, y: 0, rotationZ: 0, duration: 1.2, delay: 0.35, ease: "expo.out", stagger: 0.06 });
     setTimeout(() => land(state.cur), 450);
+    if (phone()) setTimeout(showCoach, 1500);
   }
   addEventListener("resize", fit);
 })();
