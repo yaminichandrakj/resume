@@ -16,7 +16,7 @@
   stack.appendChild(tabs); // tabs ride on the stack so they tilt with it
   const tabBtns = $$("button", tabs);
 
-  const state = { cur: 0, busy: false, visited: new Set([0]), explored: new Set() };
+  const state = { cur: 0, busy: false };
   const SEED = [0, -1.1, 0.9, -0.6, 1.3, -0.8]; // each sheet's resting skew under the top one
 
   /* ---------------------------------------------------------
@@ -76,9 +76,9 @@
      --------------------------------------------------------- */
   const arrive = {
     file(s) { stampIn($("#stampReview"), 900); },
-    engagements() { const t = $(".eng-tab[aria-selected='true']"); if (t) { explore(t.dataset.ex); memoHook(t.getAttribute("aria-controls")); } },
-    builds() { const t = $(".pr[aria-selected='true']"); if (t) { explore(t.dataset.ex); showProject(t.dataset.proj); } },
-    verdict() { renderChecklist(); stampIn($("#stampFinal"), 650, true); },
+    engagements() { const t = $(".eng-tab[aria-selected='true']"); if (t) memoHook(t.getAttribute("aria-controls")); },
+    builds() { const t = $(".pr[aria-selected='true']"); if (t) showProject(t.dataset.proj); },
+    verdict() { stampIn($("#stampFinal"), 650, true); },
   };
 
   /* ---------------------------------------------------------
@@ -136,12 +136,9 @@
 
   function land(i) {
     const s = sheets[i];
-    const first = !state.visited.has(i);
-    state.visited.add(i);
     const sc = $(".sheet-in", s); if (sc) sc.scrollTop = 0;
     popIn(s);
     const h = arrive[s.dataset.slug]; if (h) h(s);
-    if (first) tickExplored();
   }
 
   const next = () => go(state.cur + 1);
@@ -228,46 +225,11 @@
   }
 
   /* ---------------------------------------------------------
-     Exploration (quiet: the ticks in the top bar fill up)
-     --------------------------------------------------------- */
-  const EX = {
-    air5: ["AIR 5, NALSAR IPM", 1], ir7: ["Rank 7, IIM Amritsar", 1], udaan: ["Udaan finalist", 1],
-    pwc: ["PwC memo", 2], stealth: ["Startup study", 2], afterboards: ["AfterBoards memo", 2], marko: ["Markophilic memo", 2],
-    optionwise: ["Optionwise", 3], thermiq: ["ThermIQ", 3], mf: ["MF Growth Analyser", 3], apply: ["app.ly", 3],
-    trailer: ["Sandigdha trailer", 4], credly: ["McKinsey.org credential", 4],
-  };
-  const EX_N = Object.keys(EX).length;
-  $("#expT").textContent = EX_N;
-  $("#expTicks").innerHTML = "<i></i>".repeat(EX_N);
-  function explore(id) {
-    if (!EX[id] || state.explored.has(id)) return;
-    state.explored.add(id);
-    tickExplored(true);
-  }
-  function tickExplored(bump) {
-    const n = state.explored.size;
-    $("#expN").textContent = n;
-    $$("#expTicks i").forEach((t, k) => t.classList.toggle("on", k < n));
-    if (bump && !reduced) { const t = $$("#expTicks i")[n - 1]; if (t) t.animate([{ transform: "scaleY(1.6)" }, { transform: "scaleY(1)" }], { duration: 500, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" }); }
-    if ($(".s-verdict").classList.contains("is-top")) renderChecklist();
-  }
-  function renderChecklist() {
-    $("#checklist").innerHTML = Object.entries(EX).map(([id, [label, sheet]]) => {
-      const got = state.explored.has(id);
-      return got ? `<li><span class="got"><span class="box" aria-hidden="true"></span>${label}</span></li>`
-                 : `<li><button type="button" data-go="${sheet}"><span class="box" aria-hidden="true"></span>${label}</button></li>`;
-    }).join("");
-    const n = state.explored.size;
-    $("#ckStat").textContent = n === EX_N ? "Every exhibit examined. Thorough." : `${n} of ${EX_N} examined. Unchecked ones take you to their sheet.`;
-  }
-
-  /* ---------------------------------------------------------
      Brief: tickets flip
      --------------------------------------------------------- */
   $$(".ticket").forEach((t) => t.addEventListener("click", () => {
     const on = t.getAttribute("aria-pressed") !== "true";
     t.setAttribute("aria-pressed", String(on));
-    if (on) explore(t.dataset.ex);
   }));
 
   /* ---------------------------------------------------------
@@ -292,7 +254,6 @@
   wireTabs($$(".eng-tab"), (tab) => {
     const id = tab.getAttribute("aria-controls");
     const old = $(".memo:not([hidden])"), nu = $("#" + id);
-    explore(tab.dataset.ex);
     if (old === nu) return;
     const show = () => {
       $$(".memo").forEach((m) => (m.hidden = m !== nu));
@@ -520,19 +481,17 @@
       .add(() => { logs[4].classList.add("on"); done(); }, "+=0.9")
       .add(() => { logs[5].classList.add("on"); sub.textContent = "Submitted"; sub.classList.add("done"); }, "+=0.7");
   }
-  wireTabs($$(".pr"), (t) => { explore(t.dataset.ex); showProject(t.dataset.proj); });
+  wireTabs($$(".pr"), (t) => showProject(t.dataset.proj));
 
   /* ---------------------------------------------------------
      Off the clock and verdict
      --------------------------------------------------------- */
   $("#trailer").addEventListener("click", function () {
-    explore("trailer");
     const f = document.createElement("iframe");
     f.src = "https://www.youtube-nocookie.com/embed/zw1xv4f4vmI?autoplay=1&rel=0";
     f.title = "Sandigdha trailer"; f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.allowFullscreen = true;
     this.replaceWith(f);
   });
-  $(".cert").addEventListener("click", () => explore("credly"));
 
   const bcard = $("#bcard");
   $$("[data-flip]", bcard).forEach((b) => b.addEventListener("click", () => bcard.classList.toggle("flipped")));
@@ -569,7 +528,6 @@
      Opening: the file is set down on the desk
      --------------------------------------------------------- */
   state.cur = Math.max(0, slugs.indexOf(location.hash.slice(1)));
-  for (let k = 0; k <= state.cur; k++) state.visited.add(k);
   layout(false);
   chrome();
   if (reduced) land(state.cur);
