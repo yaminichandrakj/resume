@@ -14,9 +14,16 @@
   const slugs = sheets.map((s) => s.dataset.slug);
   const tabs = $("#tabs");
   stack.appendChild(tabs); // tabs ride on the stack so they tilt with it
+  const binding = document.createElement("span"); binding.className = "binding"; binding.setAttribute("aria-hidden", "true");
+  stack.appendChild(binding); // one wire binding through every sheet; pages turn around it
   const tabBtns = $$("button", tabs);
 
   const state = { cur: 0, busy: false };
+  sheets.forEach((s, i) => {
+    const f = document.createElement("p"); f.className = "sh-foot"; f.setAttribute("aria-hidden", "true");
+    f.innerHTML = `<span>Ref. YKJ/26/${String(i + 1).padStart(2, "0")}</span><span>Page <b>${i + 1}</b> of ${sheets.length}</span><span>Prepared for the reader only</span>`;
+    $(".sheet-in", s).appendChild(f);
+  });
   const SEED = [0, -1.1, 0.9, -0.6, 1.3, -0.8]; // each sheet's resting skew under the top one
 
   /* ---------------------------------------------------------
@@ -74,7 +81,13 @@
   const arrive = {
     file(s, first) { if (first) stampIn($("#stampReview"), 900); },
     engagements() { const t = $(".eng-tab[aria-selected='true']"); if (t) memoHook(t.getAttribute("aria-controls")); },
-    builds() { const t = $(".pr[aria-selected='true']"); if (t) showProject(t.dataset.proj); },
+    builds(s, first) {
+      const t = $(".pr[aria-selected='true']"); if (t) showProject(t.dataset.proj);
+      // the other prints hop once, so it's clear each one can be picked
+      if (first && !reduced) $$(".pr[aria-selected='false']").forEach((p, k) =>
+        p.animate([{ translate: "0 0" }, { translate: "0 -10px" }, { translate: "0 0" }, { translate: "0 -3px" }, { translate: "0 0" }],
+          { duration: 700, delay: 1100 + k * 140, easing: "ease-out" }));
+    },
     verdict(s, first) { if (first) stampIn($("#stampFinal"), 650, true); },
   };
 
@@ -145,8 +158,48 @@
     visited.add(i);
     const sc = $(".sheet-in", s); if (sc) sc.scrollTop = 0;
     if (first) popIn(s); // things drop in once; a revisit shows the sheet as you left it
+    fitCheck(s); setTimeout(() => fitCheck(s), 800); setTimeout(() => fitCheck(s), 1800); // again once images and fonts have their size
     const h = arrive[s.dataset.slug]; if (h) h(s, first);
   }
+
+  // On desktop a page should never need scrolling: if its content is taller than the sheet,
+  // set it a little smaller (like printing at 90%) until it fits. Only if that would make it
+  // too small does the sheet scroll, with a paper-styled scrollbar and a "more below" note.
+  const MIN_FIT = 0.82;
+  function fitCheck(s) {
+    const sc = $(".sheet-in", s); if (!sc) return;
+    const grid = sc.children[1]; if (!grid) return;
+    const kids = Array.from(grid.children);
+    kids.forEach((k) => (k.style.zoom = ""));
+    sc.classList.remove("scrolls", "more");
+    if (phone()) return;
+    // layout sizes, not screen rects, so the 3D tilt and page-turn transforms don't skew it
+    const measure = () => {
+      let top = 0, bottom = 0;
+      kids.forEach((k) => { const z = +k.style.zoom || 1; top = Math.min(top, k.offsetTop); bottom = Math.max(bottom, k.offsetTop + k.offsetHeight * z); });
+      return { need: bottom - top };
+    };
+    // shrink only the column that overflows, so the other one keeps its size and nothing leaves a gap
+    const room = grid.clientHeight;
+    kids.forEach((k) => {
+      for (let n = 0; n < 3; n++) {
+        const z = +k.style.zoom || 1, h = k.offsetHeight * z + Math.max(0, k.offsetTop);
+        if (h <= room + 2) break;
+        k.style.zoom = String(Math.max(MIN_FIT, z * (room / h) * 0.99));
+        if (+k.style.zoom === MIN_FIT) break;
+      }
+    });
+    const { need } = measure();
+    const scrolls = need > room + 6;
+    sc.classList.toggle("scrolls", scrolls);
+    sc.classList.toggle("more", scrolls && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 8);
+  }
+  sheets.forEach((s) => { const sc = $(".sheet-in", s); sc.addEventListener("scroll", () => {
+    if (sc.classList.contains("scrolls")) sc.classList.toggle("more", sc.scrollTop + sc.clientHeight < sc.scrollHeight - 8);
+  }, { passive: true }); });
+  addEventListener("resize", () => fitCheck(sheets[state.cur]));
+  addEventListener("load", () => fitCheck(sheets[state.cur]));
+  if (document.fonts) document.fonts.ready.then(() => fitCheck(sheets[state.cur]));
 
   const next = () => go(state.cur + 1);
   const prev = () => go(state.cur - 1);
@@ -188,13 +241,24 @@
   /* Touch: drag the sheet; it follows the finger and flips past a third of the width */
   let drag = null;
   stack.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "mouse" || state.busy || e.target.closest(".no-swipe, .b-body, .film iframe, .bcard")) return;
+    if (e.pointerType === "mouse" || state.busy || e.target.closest(".no-swipe, .b-body, .film iframe, .vcard")) return;
     drag = { x: e.clientX, y: e.clientY, axis: null, dx: 0, id: e.pointerId, t: performance.now() };
   });
+  const rail = $(".foot-mid");
+  rail.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" || state.busy) return;
+    drag = { x: e.clientX, y: e.clientY, axis: null, dx: 0, id: e.pointerId, t: performance.now(), rail: true };
+  });
+  // a tap on the rail shows how it works instead of doing nothing
+  function nudgeRail() {
+    rail.classList.add("nudge"); setTimeout(() => rail.classList.remove("nudge"), 1200);
+    if (reduced || state.cur >= sheets.length - 1) return;
+    gsap.timeline().to(sheets[state.cur], { rotationY: -14, z: 22, duration: 0.35, ease: "power2.out" }).to(sheets[state.cur], { rotationY: 0, z: 0, duration: 0.6, ease: "expo.out" });
+  }
   addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.axis) { if (Math.hypot(dx, dy) < 14) return; drag.axis = Math.abs(dx) > Math.abs(dy) * 1.8 ? "x" : "y"; }
+    if (!drag.axis) { if (Math.hypot(dx, dy) < (drag.rail ? 6 : 14)) return; drag.axis = drag.rail || Math.abs(dx) > Math.abs(dy) * 1.8 ? "x" : "y"; }
     if (drag.axis !== "x") return;
     drag.dx = dx;
     const w = stack.clientWidth;
@@ -207,10 +271,16 @@
   });
   const endDrag = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    const { dx, axis, t } = drag; drag = null;
+    const { dx, axis, t, rail: onRail } = drag; drag = null;
+    if (onRail && !axis) {
+      const r = rail.getBoundingClientRect(), at = (e.clientX - r.left) / r.width;
+      if (at > 0.66) return next();
+      if (at < 0.34) return prev();
+      return nudgeRail();
+    }
     if (axis !== "x") return;
     const w = stack.clientWidth, v = Math.abs(dx) / (performance.now() - t);
-    const commit = Math.abs(dx) > w * 0.38 || (v > 0.8 && Math.abs(dx) > 70);
+    const commit = Math.abs(dx) > w * (onRail ? 0.3 : 0.38) || (v > 0.8 && Math.abs(dx) > (onRail ? 50 : 70));
     if (dx < 0 && state.cur < sheets.length - 1) commit ? next() : gsap.to(sheets[state.cur], { ...poseFor(state.cur), duration: 0.5, ease: "expo.out" });
     else if (dx > 0 && state.cur > 0) commit ? prev() : gsap.to(sheets[state.cur - 1], { ...poseFor(state.cur - 1), duration: 0.45, ease: "power2.in" });
   };
@@ -227,13 +297,15 @@
     const ry = gsap.quickTo(stack, "rotationY", { duration: 1.1, ease: "power3.out" });
     addEventListener("pointermove", (e) => {
       const nx = e.clientX / innerWidth - 0.5, ny = e.clientY / innerHeight - 0.5;
-      const aiming = pressed || (e.target.closest && e.target.closest(".viewer, button, a, [role='tab'], .ticket, .bcard"));
+      const aiming = pressed || (e.target.closest && e.target.closest(".viewer, button, a, [role='tab'], .ticket, .vcard"));
       if (!phone() && !aiming) { rx(-ny * 5); ry(nx * 7); }
-      lamp.style.setProperty("--lx", e.clientX + "px");
-      lamp.style.setProperty("--ly", e.clientY + "px");
     });
     document.addEventListener("pointerleave", () => { rx(0); ry(0); });
   }
+
+  const torch = (e) => { lamp.style.setProperty("--lx", e.clientX + "px"); lamp.style.setProperty("--ly", e.clientY + "px"); };
+  addEventListener("pointermove", torch, { passive: true });
+  addEventListener("pointerdown", torch, { passive: true });
 
   /* ---------------------------------------------------------
      Brief: tickets flip
@@ -342,12 +414,12 @@
       modes: [{ key: "live", label: "Live app", type: "iframe", src: "https://mf-growth.streamlit.app/?embed=true", note: "Streamlit apps sleep when idle. The first start can take up to 30 seconds." }],
     },
     apply: {
-      name: "app.ly", url: null, display: "app.ly · walkthrough",
+      name: "app.ly", url: null, display: "app.ly · preview video",
       pitch: "An AI browser extension that fills job applications, writes and attaches a tailored cover letter, and remembers recurring answers. It also talks to AI assistants over MCP.",
       shows: "automates a painful, repetitive workflow end to end",
       logos: [], tags: "Browser extension · LLMs · MCP · source private",
       links: [["Privacy policy", "https://yaminichandrakj.github.io/app.ly-privacy/"]],
-      modes: [{ key: "demo", label: "Demo", type: "apply" }],
+      modes: [{ key: "video", label: "Preview", type: "video", src: "assets/apply-preview.mp4", poster: "assets/apply-poster.jpg" }],
     },
   };
   const viewer = $("#viewer"), vBody = $("#vBody"), vUrl = $("#vUrl"), vOpen = $("#vOpen"), info = $("#projInfo");
@@ -362,7 +434,7 @@
       <p class="shows">↳ ${p.shows}</p>
       <div class="stack-logos">${p.logos.map(([s, n]) => `<img src="assets/logos/${s}.svg" alt="${n}" title="${n}" />`).join("")}<span>${p.tags}</span></div>
       <div class="proj-links">
-        <button type="button" class="btn proj-try" id="projTry">${key === "apply" ? "Watch the demo" : "Try it here"} <i class="ph ph-arrow-right" aria-hidden="true"></i></button>
+        <button type="button" class="btn proj-try" id="projTry">${key === "apply" ? "Watch the preview" : "Try it here"} <i class="ph ph-arrow-right" aria-hidden="true"></i></button>
         ${p.url ? `<a class="ulink" href="${p.url}" target="_blank" rel="noopener">Open site ↗</a>` : ""}
         ${p.links.map(([l, h]) => `<a class="ulink" href="${h}" target="_blank" rel="noopener">${l}</a>`).join("")}
       </div>`;
@@ -381,18 +453,13 @@
     const m = p.modes.find((x) => x.key === mode);
     vBody.innerHTML = "";
     if (m.type === "iframe") mountFrame(m);
-    if (m.type === "video") {
-      const v = document.createElement("video");
-      Object.assign(v, { src: m.src, poster: m.poster, muted: true, loop: true, playsInline: true, controls: true, preload: "metadata" });
-      v.setAttribute("aria-label", `${p.name} intro video`);
-      vBody.appendChild(v); if (!reduced) v.play().catch(() => {});
-    }
-    if (m.type === "apply") mountApply();
+    if (m.type === "video") vBody.appendChild(player(m, `${p.name} video`));
+    $$(".mode-switch", viewer).forEach((x) => x.parentNode.removeChild(x));
     if (p.modes.length > 1) {
       const sw = document.createElement("div"); sw.className = "mode-switch";
       sw.innerHTML = p.modes.map((x) => `<button type="button" data-mode="${x.key}" aria-pressed="${x.key === mode}">${x.label}</button>`).join("");
       sw.addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) renderMode(p, b.dataset.mode); });
-      vBody.appendChild(sw);
+      $(".b-bar", viewer).insertBefore(sw, vOpen); // in the browser bar, so it never covers the video or the site
     }
     fit();
   }
@@ -436,7 +503,7 @@
   let scrim = null;
   function openViewer(modeKey) {
     const p = P[cur];
-    const live = p.modes.find((m) => m.type === "iframe" || m.type === "apply");
+    const live = p.modes.find((m) => m.type === "iframe");
     const mode = modeKey || (live ? live.key : p.modes[0].key);
     stopApply(); pauseMedia();
     viewerHome = viewer.parentElement;
@@ -472,53 +539,66 @@
   $("#vClose").addEventListener("click", closeViewer);
   function pauseMedia() { $$("video", vBody).forEach((v) => v.pause()); }
 
-  let applyTl = null;
-  function stopApply() { if (applyTl) { applyTl.kill(); applyTl = null; } }
-  function mountApply() {
-    const d = document.createElement("div"); d.className = "apply-demo";
-    d.innerHTML = `
-      <div class="apply-form">
-        <h4>Founder's Office Associate</h4>
-        <p class="apply-co">An early-stage startup · Bengaluru</p>
-        <div class="af-row"><label>Full name</label><div class="af-field" data-t="Yaminichandra K J"></div></div>
-        <div class="af-row"><label>Email</label><div class="af-field" data-t="kjyaminichandra@gmail.com"></div></div>
-        <div class="af-row"><label>Why this role?</label><div class="af-field long" data-t="I like working where strategy meets execution. I've sized markets, built plans and shipped products, and a founder's office is where all three happen in the same week."></div></div>
-        <div class="af-row"><label>Cover letter</label><div class="af-file"><i class="ph ph-paperclip" aria-hidden="true"></i><span>No file yet</span></div></div>
-        <span class="apply-submit">Submit application</span>
-      </div>
-      <div class="apply-side">
-        <div class="as-h">app.ly <span>is filling this in</span></div>
-        <div class="as-log">
-          <p><i class="ph ph-check" aria-hidden="true"></i>Read 4 fields</p>
-          <p><i class="ph ph-check" aria-hidden="true"></i>Reused 2 saved answers</p>
-          <p><i class="ph ph-check" aria-hidden="true"></i>Drafted "Why this role?"</p>
-          <p><i class="ph ph-check" aria-hidden="true"></i>Wrote a tailored letter</p>
-          <p><i class="ph ph-check" aria-hidden="true"></i>Attached it as a PDF</p>
-          <p><i class="ph ph-check" aria-hidden="true"></i>Submitted, nothing retyped</p>
-        </div>
+  /* A video player in the site's own style: play, scrub, time, sound, full screen.
+     The bar tucks away while the video plays and comes back when you move over it. */
+  const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+  function player(m, label) {
+    const w = document.createElement("div"); w.className = "vp";
+    w.innerHTML = `<video playsinline muted loop preload="metadata"></video>
+      <div class="vp-bar">
+        <button type="button" class="vp-play" aria-label="Pause"><i class="ph-fill ph-pause" aria-hidden="true"></i></button>
+        <span class="vp-time"><span class="vp-cur">0:00</span> / <span class="vp-dur">0:00</span></span>
+        <div class="vp-track" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="vp-buf"></span><span class="vp-fill"></span><span class="vp-knob"></span></div>
+        <button type="button" class="vp-mute" aria-label="Turn sound on"><i class="ph ph-speaker-slash" aria-hidden="true"></i></button>
+        <button type="button" class="vp-fs" aria-label="Full screen"><i class="ph ph-corners-out" aria-hidden="true"></i></button>
       </div>`;
-    vBody.appendChild(d);
-    const replay = document.createElement("button"); replay.type = "button"; replay.className = "replay";
-    replay.innerHTML = `<i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i>Replay`;
-    replay.addEventListener("click", () => { stopApply(); d.remove(); replay.remove(); mountApply(); });
-    vBody.appendChild(replay);
-    const f = $$(".af-field", d), logs = $$(".as-log p", d), file = $(".af-file", d), sub = $(".apply-submit", d);
-    const done = () => { file.classList.add("done"); file.lastElementChild.textContent = "Cover_Letter.pdf"; };
-    if (reduced) { f.forEach((x) => { x.textContent = x.dataset.t; x.classList.add("filled"); }); logs.forEach((l) => l.classList.add("on")); done(); sub.textContent = "Submitted"; sub.classList.add("done"); return; }
-    const type = (el, spd) => { const tx = el.dataset.t, o = { n: 0 }; return gsap.to(o, { n: tx.length, duration: tx.length * spd, ease: "none",
-      onStart: () => el.classList.add("typing"),
-      onUpdate: () => { el.innerHTML = tx.slice(0, Math.round(o.n)) + '<span class="caret"></span>'; },
-      onComplete: () => { el.textContent = tx; el.classList.remove("typing"); el.classList.add("filled"); } }); };
-    applyTl = gsap.timeline({ delay: 0.5 })
-      .add(() => logs[0].classList.add("on"))
-      .add(() => logs[1].classList.add("on"), "+=0.45")
-      .add(type(f[0], 0.025), "+=0.15").add(type(f[1], 0.018))
-      .add(() => logs[2].classList.add("on"), "+=0.2")
-      .add(type(f[2], 0.013))
-      .add(() => logs[3].classList.add("on"), "+=0.3")
-      .add(() => { logs[4].classList.add("on"); done(); }, "+=0.9")
-      .add(() => { logs[5].classList.add("on"); sub.textContent = "Submitted"; sub.classList.add("done"); }, "+=0.7");
+    const v = $("video", w), play = $(".vp-play", w), track = $(".vp-track", w), fill = $(".vp-fill", w), knob = $(".vp-knob", w), buf = $(".vp-buf", w);
+    v.src = m.src; if (m.poster) v.poster = m.poster; v.setAttribute("aria-label", label);
+    const paint = () => {
+      const p = v.duration ? v.currentTime / v.duration : 0;
+      fill.style.transform = `scaleX(${p})`; knob.style.left = p * 100 + "%";
+      track.setAttribute("aria-valuenow", String(Math.round(p * 100)));
+      $(".vp-cur", w).textContent = fmt(v.currentTime);
+      if (v.buffered.length && v.duration) buf.style.transform = `scaleX(${v.buffered.end(v.buffered.length - 1) / v.duration})`;
+    };
+    const state = () => {
+      play.innerHTML = `<i class="ph-fill ph-${v.paused ? "play" : "pause"}" aria-hidden="true"></i>`;
+      play.setAttribute("aria-label", v.paused ? "Play" : "Pause");
+      w.classList.toggle("paused", v.paused);
+      $(".vp-mute", w).innerHTML = `<i class="ph ph-speaker-${v.muted ? "slash" : "high"}" aria-hidden="true"></i>`;
+      $(".vp-mute", w).setAttribute("aria-label", v.muted ? "Turn sound on" : "Turn sound off");
+    };
+    v.addEventListener("loadedmetadata", () => { $(".vp-dur", w).textContent = fmt(v.duration); paint(); });
+    v.addEventListener("timeupdate", paint); v.addEventListener("progress", paint);
+    ["play", "pause", "volumechange"].forEach((ev) => v.addEventListener(ev, state));
+    const toggle = () => (v.paused ? v.play().catch(() => {}) : v.pause());
+    play.addEventListener("click", toggle);
+    v.addEventListener("click", toggle);
+    $(".vp-mute", w).addEventListener("click", () => { v.muted = !v.muted; });
+    $(".vp-fs", w).addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (w.requestFullscreen) w.requestFullscreen().catch(() => {});
+      else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); // iPhone
+    });
+    // scrubbing: press anywhere on the track and drag
+    const seek = (e) => { const r = track.getBoundingClientRect(); const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); if (v.duration) v.currentTime = p * v.duration; paint(); };
+    track.addEventListener("pointerdown", (e) => { track.setPointerCapture(e.pointerId); w.classList.add("scrub"); seek(e); });
+    track.addEventListener("pointermove", (e) => { if (track.hasPointerCapture(e.pointerId)) seek(e); });
+    track.addEventListener("pointerup", () => w.classList.remove("scrub"));
+    track.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight") { v.currentTime = Math.min(v.duration || 0, v.currentTime + 5); e.preventDefault(); e.stopPropagation(); }
+      if (e.key === "ArrowLeft") { v.currentTime = Math.max(0, v.currentTime - 5); e.preventDefault(); e.stopPropagation(); }
+    });
+    // the bar hides while playing and shows again on movement
+    let idle = 0;
+    const wake = () => { w.classList.add("awake"); clearTimeout(idle); idle = setTimeout(() => w.classList.remove("awake"), 2400); };
+    w.addEventListener("pointermove", wake); w.addEventListener("pointerdown", wake); w.addEventListener("focusin", wake);
+    wake(); state();
+    if (!reduced) v.play().catch(() => {});
+    return w;
   }
+
+  function stopApply() {} // (the old hand-built app.ly walkthrough is gone; app.ly now plays its real preview video)
   wireTabs($$(".pr"), (t) => showProject(t.dataset.proj));
 
   /* ---------------------------------------------------------
@@ -527,12 +607,11 @@
   $("#trailer").addEventListener("click", function () {
     const f = document.createElement("iframe");
     f.src = "https://www.youtube-nocookie.com/embed/zw1xv4f4vmI?autoplay=1&rel=0";
+    const item = this.closest(".off-film"); if (item) item.classList.add("playing");
     f.title = "Sandigdha trailer"; f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.allowFullscreen = true;
     this.replaceWith(f);
   });
 
-  const bcard = $("#bcard");
-  $$("[data-flip]", bcard).forEach((b) => b.addEventListener("click", () => bcard.classList.toggle("flipped")));
   $("#copyEmail").addEventListener("click", async function () {
     const lbl = $("#copyLabel"), em = this.dataset.email;
     try { await navigator.clipboard.writeText(em); lbl.textContent = "Copied to clipboard"; } catch (e) { lbl.textContent = em; }
@@ -540,28 +619,129 @@
   });
 
   /* ---------------------------------------------------------
-     Lights
+     The light: a bulb hanging on a bead chain, with gravity.
+     The chain only pulls (it never pushes), so the bulb falls, swings like a pendulum,
+     and bounces when the chain snaps taut. While held it tracks the finger 1:1.
+     Pull it down and let go to switch the lights.
      --------------------------------------------------------- */
-  const themeBtn = $("#themeBtn");
+  const bulb = $("#bulb"), chainPath = $("#chainPath"), hint = $("#bulbHint");
+  const G = 0.55, K = 0.12, DAMP_R = 0.15, AIR = 0.975, VMAX = 8;
+  const chainLen = () => (phone() ? 22 : 30);
+  const anchor = () => ({ x: innerWidth - (phone() ? 34 : 104), y: -6 });
+  const restY = () => chainLen() + G / K;
+  const B = { x: 0, y: 0, vx: 0, vy: 0, held: null, raf: 0, armed: false };
+  B.y = restY();
+  const PULL = () => restY() + (phone() ? 52 : 66);
+  function drawBulb() {
+    const A = anchor(), bx = A.x + B.x, by = A.y + B.y;
+    const ang = -Math.atan2(B.x, Math.max(B.y, 1)) * 57.2958;
+    bulb.style.transform = `translate(${bx - bulb.offsetWidth / 2}px, ${by}px) rotate(${ang}deg)`;
+    // a slack chain hangs in a curve; a taut one is a straight line
+    const d = Math.hypot(B.x, B.y), L = chainLen(), sag = d < L ? Math.sqrt(L * L - d * d) * 0.7 : 0;
+    chainPath.setAttribute("d", `M ${A.x} ${A.y} Q ${(A.x + bx) / 2 + sag * 0.25} ${(A.y + by) / 2 + sag} ${bx} ${by + 1}`);
+  }
+  function placeHint() {
+    const A = anchor();
+    hint.style.right = innerWidth - A.x + (phone() ? 22 : 30) + "px";
+    hint.style.top = (phone() ? 16 : 26) + "px";
+  }
+  function physics() {
+    const L = chainLen();
+    B.vy += G;
+    const d = Math.hypot(B.x, B.y);
+    if (d > L) {
+      const nx = B.x / d, ny = B.y / d, vr = B.vx * nx + B.vy * ny;
+      const a = K * (d - L) + DAMP_R * (vr > 0 ? vr : vr * 0.5);
+      B.vx -= a * nx; B.vy -= a * ny;
+    }
+    B.vx *= AIR; B.vy *= AIR;
+    const sp = Math.hypot(B.vx, B.vy); if (sp > VMAX) { B.vx *= VMAX / sp; B.vy *= VMAX / sp; }
+    B.x += B.vx; B.y += B.vy;
+  }
+  function settle() {
+    cancelAnimationFrame(B.raf);
+    if (reduced) { B.x = 0; B.y = restY(); B.vx = B.vy = 0; drawBulb(); return; }
+    let last = performance.now();
+    const step = (now) => {
+      if (B.held) return;
+      // fixed 60 Hz sub-steps: the same swing on 60 and 120 Hz screens
+      let n = Math.min(12, Math.max(1, Math.round((now - last) / 16.67))); last = now;
+      while (n--) physics();
+      const still = Math.abs(B.vx) + Math.abs(B.vy) < 0.03 && Math.abs(B.x) < 0.3 && Math.abs(B.y - restY()) < 0.3;
+      if (still) { B.x = 0; B.y = restY(); B.vx = B.vy = 0; drawBulb(); return; }
+      drawBulb(); B.raf = requestAnimationFrame(step);
+    };
+    B.raf = requestAnimationFrame(step);
+  }
+  function swing(v) { if (reduced) return; B.vx += v; settle(); }
+  function rubber(d, max) { return d <= max ? d : max + (d - max) * 0.22; }
+
+  bulb.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    bulb.setPointerCapture(e.pointerId);
+    cancelAnimationFrame(B.raf);
+    const A = anchor();
+    B.held = { id: e.pointerId, gx: e.clientX - (A.x + B.x), gy: e.clientY - (A.y + B.y), moved: 0, lx: e.clientX, ly: e.clientY, lt: performance.now() };
+    bulb.classList.add("held");
+  });
+  bulb.addEventListener("pointermove", (e) => {
+    const h = B.held; if (!h || e.pointerId !== h.id) return;
+    const A = anchor();
+    let x = e.clientX - h.gx - A.x, y = e.clientY - h.gy - A.y;
+    const d = Math.hypot(x, y), max = phone() ? 190 : 260;
+    if (d > max) { const k = rubber(d, max) / d; x *= k; y *= k; }
+    y = Math.max(y, 4);
+    const now = performance.now(), dt = Math.max(8, now - h.lt);
+    B.vx = ((x - B.x) / dt) * 16.67; B.vy = ((y - B.y) / dt) * 16.67;
+    h.moved += Math.hypot(e.clientX - h.lx, e.clientY - h.ly); h.lx = e.clientX; h.ly = e.clientY; h.lt = now;
+    B.x = x; B.y = y;
+    const armed = y > PULL() && y > Math.abs(x) * 0.8;
+    if (armed !== B.armed) { B.armed = armed; bulb.classList.toggle("armed", armed); if (armed && navigator.vibrate) navigator.vibrate(8); }
+    drawBulb();
+  });
+  const letGo = (e) => {
+    const h = B.held; if (!h || e.pointerId !== h.id) return;
+    B.held = null; bulb.classList.remove("held", "armed");
+    const fire = B.armed; B.armed = false;
+    if (h.moved < 6) { swing(phone() ? 4 : 5); showHint(true); return; } // a tap: it swings and asks to be pulled
+    if (fire) { switchLights(); markPulled(); }
+    settle(); // the stretched chain snaps it back up, gravity drops it, the chain catches it
+  };
+  bulb.addEventListener("pointerup", letGo);
+  bulb.addEventListener("pointercancel", letGo);
+  bulb.addEventListener("click", (e) => { if (e.detail === 0) { switchLights(); swing(4); } }); // keyboard
+
+  let hintTimer = 0;
+  function pulled() { try { return localStorage.getItem("ykj-pulled") === "1"; } catch (e) { return false; } }
+  function markPulled() { try { localStorage.setItem("ykj-pulled", "1"); } catch (e) {} hint.classList.remove("on"); }
+  function showHint(force) {
+    if (!force && pulled()) return;
+    placeHint(); hint.classList.add("on");
+    clearTimeout(hintTimer);
+    if (pulled()) hintTimer = setTimeout(() => hint.classList.remove("on"), 2600);
+  }
+
   function paintTheme() {
     const dark = document.documentElement.dataset.theme === "dark";
-    $("#themeLabel").textContent = "Desk lamp";
-    themeBtn.setAttribute("aria-pressed", String(dark));
-    themeBtn.setAttribute("aria-label", dark ? "Desk lamp is on (dark mode). Turn it off" : "Desk lamp is off (light mode). Turn it on");
+    bulb.setAttribute("aria-label", dark ? "Light bulb, off. Pull it down, or press, to turn the lights on" : "Light bulb, on. Pull it down, or press, to turn the lights off");
     const m = $('meta[name="theme-color"]'); if (m) m.content = dark ? "#1b1916" : "#d4cec2";
   }
-  themeBtn.addEventListener("click", () => {
+  function switchLights() {
     const nt = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     const apply = () => { document.documentElement.dataset.theme = nt; try { localStorage.setItem("ykj-theme", nt); } catch (e) {} paintTheme(); };
+    if (nt === "light" && !reduced) bulb.animate([{ opacity: 1 }, { opacity: 0.55 }, { opacity: 1 }, { opacity: 0.7 }, { opacity: 1 }], { duration: 420, easing: "steps(5)" });
     if (!document.startViewTransition || reduced) return apply();
-    const r = themeBtn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const r = bulb.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height * 0.7;
     const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
     document.startViewTransition(apply).ready.then(() => {
       document.documentElement.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] },
-        { duration: 800, easing: "cubic-bezier(0.76, 0, 0.24, 1)", pseudoElement: "::view-transition-new(root)" });
+        { duration: 750, easing: "cubic-bezier(0.76, 0, 0.24, 1)", pseudoElement: "::view-transition-new(root)" });
     }).catch(() => {});
-  });
-  paintTheme();
+  }
+  addEventListener("resize", () => { drawBulb(); placeHint(); });
+  drawBulb(); placeHint(); paintTheme();
+  if (!reduced) { B.y = 4; B.x = phone() ? -6 : -10; settle(); } // it drops into place when the page opens
+  setTimeout(() => showHint(false), 1700);
 
   /* ---------------------------------------------------------
      Phone: make the swipe obvious (a coach chip, an edge tab, and the sheet nudging itself)
