@@ -791,7 +791,7 @@ html[data-theme="dark"] .bulb-hint { color: #f0c96a; }
 .vcard .stamp-big { left: -22px; right: auto; top: -40px; bottom: auto; z-index: 3; transform: translateZ(40px) rotate(-11deg); }
 
 @media (max-width: 1100px) and (min-width: 768px) {
-  .summary ol { grid-template-columns: 1fr 1fr; }
+  .summary li { font-size: 13px; }
 }
 @media (max-width: 767px) {
   .verdict-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
@@ -901,3 +901,34 @@ html[data-theme="dark"] .binding { filter: drop-shadow(1px 2px 1.5px rgb(0 0 0 /
 .b-bar .mode-switch button { padding: 4px 11px; font-size: 12px; }
 .vp video { object-position: 50% 50%; }
 @media (max-width: 767px) { .b-bar .mode-switch button { padding: 5px 9px; font-size: 11.5px; } .viewer.is-open .b-url { display: none; } }
+
+
+/* ---------- Grades in the education list ---------- */
+.schools li { grid-template-columns: 4.6rem minmax(0, 1fr) auto 4.2rem; }
+.score { display: grid; justify-items: end; line-height: 1.15; font-family: var(--f-type); font-size: 11px; letter-spacing: 0.04em; color: var(--ink-3); white-space: nowrap; }
+.score b { font-family: var(--f-doc); font-size: 17px; font-weight: 650; letter-spacing: -0.01em; color: var(--red); }
+.schools .yr { justify-self: end; }
+@media (max-width: 767px) {
+  .schools li { grid-template-columns: 4.2rem minmax(0, 1fr); }
+  .score { grid-column: 2; justify-items: start; grid-auto-flow: column; justify-content: start; align-items: baseline; gap: 8px; }
+  .score b { font-size: 15px; }
+}
+
+/* ---------- Shorter laptop screens: tighter pages, so everything fits at full size ---------- */
+@media (min-width: 768px) and (max-height: 820px) {
+  .h2 { font-size: clamp(1.7rem, 2.5vw, 2.4rem); margin-bottom: 12px; }
+  .h2::before { margin-bottom: 8px; }
+  .statement { font-size: clamp(1.05rem, 1.45vw, 1.3rem); margin-bottom: 16px; }
+  .schools li { min-height: 0; padding: 7px 0; font-size: 13.5px; }
+  .logo-sm { height: 40px; }
+  .ticket { height: 108px; }
+  .tickets { gap: 10px; padding-top: 6px; }
+  .tk-logo { height: 62px; }
+  .trailer { max-height: calc(var(--sh) * 0.3); }
+  .off-film { gap: 10px; }
+  .credits > div { padding: 5px 0; font-size: 13.5px; }
+  .off-ngo, .off-cert { padding: 16px 20px; }
+  .cert-badge { width: 76px; height: 76px; }
+  .off-cert { grid-template-columns: 76px minmax(0, 1fr); }
+}
+@media (max-width: 767px) { .schools .yr { justify-self: start; margin-top: -2px; } }

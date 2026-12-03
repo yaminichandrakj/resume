@@ -82,6 +82,7 @@
     file(s, first) { if (first) stampIn($("#stampReview"), 900); },
     engagements() { const t = $(".eng-tab[aria-selected='true']"); if (t) memoHook(t.getAttribute("aria-controls")); },
     builds(s, first) {
+      warm(["https://yaminichandrakj.github.io", "https://therm-iq.vercel.app", "https://mf-growth.streamlit.app"]);
       const t = $(".pr[aria-selected='true']"); if (t) showProject(t.dataset.proj);
       // the other prints hop once, so it's clear each one can be picked
       if (first && !reduced) $$(".pr[aria-selected='false']").forEach((p, k) =>
@@ -89,7 +90,19 @@
           { duration: 700, delay: 1100 + k * 140, easing: "ease-out" }));
     },
     verdict(s, first) { if (first) stampIn($("#stampFinal"), 650, true); },
+    offclock() { warm(YT); },
   };
+
+  // Open the connections a demo or the trailer will need before anyone clicks, so it starts at once.
+  const YT = ["https://www.youtube-nocookie.com", "https://www.youtube.com", "https://i.ytimg.com", "https://www.google.com", "https://googleads.g.doubleclick.net", "https://static.doubleclick.net", "https://jnn-pa.googleapis.com"];
+  const warmed = new Set();
+  function warm(origins) {
+    origins.forEach((o) => {
+      if (warmed.has(o)) return; warmed.add(o);
+      const l = document.createElement("link"); l.rel = "preconnect"; l.href = o;
+      document.head.appendChild(l);
+    });
+  }
 
   /* ---------------------------------------------------------
      Turning pages
@@ -179,9 +192,18 @@
       kids.forEach((k) => { const z = +k.style.zoom || 1; top = Math.min(top, k.offsetTop); bottom = Math.max(bottom, k.offsetTop + k.offsetHeight * z); });
       return { need: bottom - top };
     };
-    // shrink only the column that overflows, so the other one keeps its size and nothing leaves a gap
+    // shrink only the column that overflows, so the other one keeps its size and nothing leaves a gap;
+    // a page laid out in rows and columns at once (data-fit="all") shrinks as one piece instead
     const room = grid.clientHeight;
-    kids.forEach((k) => {
+    if (grid.dataset.fit === "all") {
+      for (let n = 0; n < 3; n++) {
+        const z = +kids[0].style.zoom || 1, { need } = measure();
+        if (need <= room + 2) break;
+        const nz = Math.max(MIN_FIT, z * (room / need) * 0.99);
+        kids.forEach((k) => (k.style.zoom = String(nz)));
+        if (nz === MIN_FIT) break;
+      }
+    } else kids.forEach((k) => {
       for (let n = 0; n < 3; n++) {
         const z = +k.style.zoom || 1, h = k.offsetHeight * z + Math.max(0, k.offsetTop);
         if (h <= room + 2) break;
@@ -485,11 +507,14 @@
     const f = document.createElement("iframe");
     f.src = m.src; f.title = "Live demo"; f.style.opacity = "0"; f.setAttribute("allow", "clipboard-write; fullscreen");
     vBody.prepend(f); fit();
-    const slow = setTimeout(() => { note.innerHTML = `Still waking up. You can also <a href="${vOpen.href}" target="_blank" rel="noopener">open it in a new tab</a>.`; }, 12000);
+    // Show the site as soon as it starts drawing, like a normal tab does. Waiting for the "load"
+    // event meant waiting for every last file and live-data request, which is what made it feel slow.
+    let shown = false;
+    const show = () => { if (shown) return; shown = true; f.style.transition = "opacity .35s"; f.style.opacity = "1"; note.style.opacity = "0"; };
+    const early = setTimeout(show, 900);
     f.addEventListener("load", () => {
-      clearTimeout(slow); bar.style.width = "100%"; setTimeout(() => (bar.style.opacity = 0), 450);
-      f.style.transition = "opacity .4s"; f.style.opacity = "1";
-      note.style.opacity = "0";
+      clearTimeout(early); show();
+      bar.style.width = "100%"; setTimeout(() => (bar.style.opacity = 0), 450);
     }, { once: true });
   }
   function fit() {
